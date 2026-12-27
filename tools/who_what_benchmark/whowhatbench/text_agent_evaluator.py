@@ -328,7 +328,7 @@ class TextAgentEvaluator(BaseEvaluator):
 
         return None
 
-    def _render_messages_to_prompt(self, messages, tools, chat_template):
+    def _render_messages_to_prompt(self, messages, tools, chat_template, special_tokens=None):
         from jinja2.sandbox import SandboxedEnvironment
 
         jinja_env = SandboxedEnvironment()
@@ -346,6 +346,7 @@ class TextAgentEvaluator(BaseEvaluator):
         compiled_template = jinja_env.from_string(chat_template)
         try:
             return compiled_template.render(
+                **(special_tokens or {}),
                 messages=messages,
                 tools=tools,
                 strftime_now=self._strftime_now,
@@ -383,7 +384,9 @@ class TextAgentEvaluator(BaseEvaluator):
 
     def _build_templated_prompt(self, tokenizer, messages, tools, chat_template, backend_name: str) -> str:
         if chat_template is not None:
-            return self._render_messages_to_prompt(messages, tools, chat_template)
+            # Templates may use the special tokens, e.g. eos_token after each answer.
+            special_tokens = getattr(tokenizer, "special_tokens_map", None)
+            return self._render_messages_to_prompt(messages, tools, chat_template, special_tokens)
 
         return self._apply_tokenizer_chat_template_to_prompt(tokenizer, messages, tools)
 
@@ -393,7 +396,8 @@ class TextAgentEvaluator(BaseEvaluator):
         tools = record.get("tools")
         device = getattr(model, "device", "cpu")
         prompt = self._build_templated_prompt(tokenizer, messages, tools, chat_template, backend_name="HF")
-        inputs = tokenizer(prompt, return_tensors="pt").to(device)
+        # The chat template has already added the special tokens, as in the GenAI pipeline.
+        inputs = tokenizer(prompt, add_special_tokens=False, return_tensors="pt").to(device)
 
         if "input_ids" not in inputs or inputs["input_ids"].shape[-1] == 0:
             raise ValueError("Prompt tokenization produced empty input_ids; prompt cannot be empty")
