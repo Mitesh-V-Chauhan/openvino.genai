@@ -261,6 +261,11 @@ class TextAgentEvaluator(BaseEvaluator):
 
         return datetime.now().strftime(format_string)
 
+    @staticmethod
+    def _tojson(value, ensure_ascii=False, indent=None, separators=None, sort_keys=False):
+        # Jinja's built-in tojson escapes HTML characters and sorts keys, which changes the tools in the prompt.
+        return json.dumps(value, ensure_ascii=ensure_ascii, indent=indent, separators=separators, sort_keys=sort_keys)
+
     def _get_chat_template_for_model(self, model, tokenizer=None):
         if self.chat_template_source:
             logger.info("Using chat template source from --chat-template-source: %s", self.chat_template_source)
@@ -331,8 +336,9 @@ class TextAgentEvaluator(BaseEvaluator):
     def _render_messages_to_prompt(self, messages, tools, chat_template):
         from jinja2.sandbox import SandboxedEnvironment
 
-        jinja_env = SandboxedEnvironment()
-        jinja_env.policies["json.dumps_kwargs"]["ensure_ascii"] = False
+        # Same settings as transformers' apply_chat_template, which chat templates are written for.
+        jinja_env = SandboxedEnvironment(trim_blocks=True, lstrip_blocks=True)
+        jinja_env.filters["tojson"] = self._tojson
         jinja_env.globals["raise_exception"] = self._raise_exception
         jinja_env.filters["from_json"] = json.loads
         jinja_env.filters["strftime_now"] = self._strftime_now
